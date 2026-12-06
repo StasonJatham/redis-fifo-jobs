@@ -16,17 +16,22 @@ def main():
         try:
             first, _ = enqueue(redis, queue, "uppercase", "hello")
             second, _ = enqueue(redis, queue, "word-count", "two words")
-            assert redis.lmove(queue, f"{queue}:processing", src="RIGHT", dest="LEFT")
-            assert recover(redis, queue) == 1
+            for _ in range(2):
+                assert redis.lmove(queue, f"{queue}:processing", src="RIGHT", dest="LEFT")
+            redis.lpush(queue, "legacy job")
+            assert recover(redis, queue) == 2
             assert work_one(redis, queue, timeout=1) == {
                 "id": first, "task": "uppercase", "result": "HELLO"
             }
             assert work_one(redis, queue, timeout=1) == {
                 "id": second, "task": "word-count", "result": 2
             }
+            assert work_one(redis, queue, timeout=1) == {
+                "id": None, "task": "echo", "result": "legacy job"
+            }
             redis.lpush(queue, PAYLOAD_PREFIX + "{")
             assert "error" in work_one(redis, queue, timeout=1)
-            assert redis.llen(f"{queue}:completed") == 2
+            assert redis.llen(f"{queue}:completed") == 3
             assert redis.llen(f"{queue}:failed") == 1
             assert redis.llen(f"{queue}:processing") == 0
         finally:
